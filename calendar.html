@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Task Manager — Progress Tracker</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#60a5fa; --success:#34d399; --danger:#fb7185;
+      --glass: rgba(255,255,255,0.03);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; min-height:100vh; background:linear-gradient(180deg,#071023 0%, #081028 60%); color:#e6eef6; display:flex; align-items:center; justify-content:center; padding:32px}
+    .wrap{width:100%; max-width:980px}
+    header{display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px}
+    h1{font-size:20px; margin:0}
+    .controls{display:flex; gap:8px; align-items:center}
+    .card{background:var(--card); border-radius:12px; padding:16px; box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+
+    
+    .new-row{display:flex; gap:8px; margin-bottom:12px}
+    .new-row input[type=text], .new-row input[type=date], .new-row select{background:var(--glass); border:1px solid rgba(255,255,255,0.04); color:var(--muted); padding:10px 12px; border-radius:8px; outline:none}
+    .new-row input[type=text]{flex:1; color: #e6eef6}
+    button.btn{background:var(--accent); color:#05243b; border:none; padding:10px 14px; border-radius:8px; cursor:pointer}
+    button.ghost{background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--muted)}
+
+    
+    .toolbar{display:flex; gap:8px; align-items:center; margin-bottom:12px}
+    .tabs{display:flex; gap:6px}
+    .tab{padding:8px 12px; border-radius:8px; cursor:pointer; background:transparent; color:var(--muted); border:1px solid transparent}
+    .tab.active{background:rgba(255,255,255,0.04); color:#e6eef6; border-color:rgba(255,255,255,0.02)}
+
+    .progress-wrap{display:flex; gap:12px; align-items:center; margin-bottom:12px}
+    .progress{flex:1; background:rgba(255,255,255,0.04); border-radius:999px; height:12px; overflow:hidden}
+    .progress > span{display:block; height:100%; background:linear-gradient(90deg,var(--accent), #7c3aed); width:0%}
+    .progress-label{min-width:72px; text-align:right; color:var(--muted); font-size:13px}
+
+    ul.tasks{list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px}
+    li.task{display:flex; gap:12px; align-items:center; padding:10px; border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent); border:1px solid rgba(255,255,255,0.02)}
+    .handle{cursor:grab; padding:6px}
+    .task-main{flex:1; display:flex; gap:12px; align-items:center}
+    .task-title{font-weight:600}
+    .meta{font-size:12px; color:var(--muted)}
+    .actions{display:flex; gap:6px}
+    .chip{padding:6px 8px; border-radius:999px; font-size:12px}
+    .prio-low{background:rgba(255,255,255,0.03)}
+    .prio-med{background:rgba(255,255,255,0.04)}
+    .prio-high{background:rgba(255,0,0,0.08); color:var(--danger)}
+
+    .empty{color:var(--muted); text-align:center; padding:24px}
+
+    
+    .modal-back{position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(2,6,23,0.6)}
+    .modal{background:var(--card); padding:18px; border-radius:12px; width:100%; max-width:520px}
+    .modal.open{display:block}
+
+    footer{margin-top:12px; display:flex; justify-content:space-between; align-items:center; gap:12px}
+    .small{color:var(--muted); font-size:13px}
+
+    @media (max-width:640px){
+      .new-row{flex-direction:column}
+      header{flex-direction:column; align-items:flex-start}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Task Manager — Progress Tracker</h1>
+        <div class="small">Add tasks, mark complete, edit, and track progress — saved in Local Storage</div>
+      </div>
+      <div class="controls">
+        <button id="exportBtn" class="ghost btn">Export JSON</button>
+        <button id="importBtn" class="ghost btn">Import JSON</button>
+        <input id="fileInput" type="file" accept="application/json" style="display:none">
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="new-row">
+        <input id="taskText" type="text" placeholder="Add new task... (press Enter to add)" />
+        <input id="dueDate" type="date" />
+        <select id="priority">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select>
+        <button id="addBtn" class="btn">Add</button>
+      </div>
+
+      <div class="toolbar">
+        <div class="tabs" id="filterTabs">
+          <div class="tab active" data-filter="all">All</div>
+          <div class="tab" data-filter="active">Active</div>
+          <div class="tab" data-filter="completed">Completed</div>
+        </div>
+        <input id="search" type="text" placeholder="Search tasks..." style="margin-left:auto; padding:8px 10px; border-radius:8px; background:var(--glass); border:1px solid rgba(255,255,255,0.04); color:var(--muted)" />
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress" aria-hidden="true"><span id="progressFill"></span></div>
+        <div class="progress-label" id="progressText">0% done</div>
+      </div>
+
+      <ul class="tasks" id="taskList"></ul>
+
+      <div class="empty" id="emptyState" style="display:none">No tasks yet — add your first task above.</div>
+
+      <footer>
+        <div class="small" id="counts">0 tasks • 0 completed</div>
+        <div style="display:flex; gap:8px">
+          <button id="clearCompleted" class="ghost">Clear completed</button>
+          <button id="resetAll" class="ghost">Reset all</button>
+        </div>
+      </footer>
+    </section>
+    <div class="modal-back" id="modalBack">
+      <div class="modal card" id="editModal">
+        <h3>Edit task</h3>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px">
+          <input id="editText" type="text" />
+          <input id="editDate" type="date" />
+          <select id="editPriority">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+          <div style="display:flex; gap:8px; justify-content:flex-end">
+            <button id="cancelEdit" class="ghost">Cancel</button>
+            <button id="saveEdit" class="btn">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    
+    const STORAGE_KEY = 'tasks_v1';
+    let tasks = []; 
+    let filter = 'all';
+
+    const taskText = document.getElementById('taskText');
+    const dueDate = document.getElementById('dueDate');
+    const priority = document.getElementById('priority');
+    const addBtn = document.getElementById('addBtn');
+    const taskList = document.getElementById('taskList');
+    const progressFill = document.getElementById('progressFill');
+    const progressText = document.getElementById('progressText');
+    const counts = document.getElementById('counts');
+    const emptyState = document.getElementById('emptyState');
+    const filterTabs = document.getElementById('filterTabs');
+    const search = document.getElementById('search');
+    const clearCompleted = document.getElementById('clearCompleted');
+    const resetAll = document.getElementById('resetAll');
+
+    // Edit modal
+    const modalBack = document.getElementById('modalBack');
+    const editText = document.getElementById('editText');
+    const editDate = document.getElementById('editDate');
+    const editPriority = document.getElementById('editPriority');
+    const saveEdit = document.getElementById('saveEdit');
+    const cancelEdit = document.getElementById('cancelEdit');
+    let editingId = null;
+
+    
+    const exportBtn = document.getElementById('exportBtn');
+    const importBtn = document.getElementById('importBtn');
+    const fileInput = document.getElementById('fileInput');
+
+
+    function uid(){return Date.now().toString(36) + Math.random().toString(36).slice(2,7)}
+
+    function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); }
+    function load(){ const raw = localStorage.getItem(STORAGE_KEY); tasks = raw ? JSON.parse(raw) : []; }
+
+    function addTaskFromInputs(){ const text = taskText.value.trim(); if(!text) return shake(taskText);
+      tasks.unshift({id:uid(), text, due: dueDate.value || null, priority: priority.value, done:false, created: new Date().toISOString()});
+      taskText.value=''; dueDate.value=''; priority.value='low';
+      save(); renderTasks();
+    }
+
+    function renderTasks(){
+      
+      const q = search.value.trim().toLowerCase();
+      const filtered = tasks.filter(t => {
+        if(filter==='active' && t.done) return false;
+        if(filter==='completed' && !t.done) return false;
+        if(q && !t.text.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      taskList.innerHTML='';
+      if(filtered.length===0){ emptyState.style.display = 'block'; } else { emptyState.style.display='none'; }
+
+      filtered.forEach((t, idx) => {
+        const li = document.createElement('li'); li.className='task'; li.draggable=true; li.dataset.id = t.id;
+
+        const handle = document.createElement('div'); handle.className='handle'; handle.innerHTML='☰'; li.appendChild(handle);
+
+        const main = document.createElement('div'); main.className='task-main';
+        const cb = document.createElement('input'); cb.type='checkbox'; cb.checked = t.done; cb.addEventListener('change', ()=>{ toggleDone(t.id) });
+        main.appendChild(cb);
+
+        const metaWrap = document.createElement('div'); metaWrap.style.display='flex'; metaWrap.style.flexDirection='column';
+        const title = document.createElement('div'); title.className='task-title'; title.textContent = t.text; if(t.done) title.style.textDecoration='line-through';
+        const meta = document.createElement('div'); meta.className='meta';
+        const parts = [];
+        if(t.due) parts.push('Due: ' + (new Date(t.due)).toLocaleDateString());
+        parts.push('Priority: ' + t.priority);
+        meta.textContent = parts.join(' • ');
+        metaWrap.appendChild(title); metaWrap.appendChild(meta);
+
+        main.appendChild(metaWrap);
+        li.appendChild(main);
+
+        const actions = document.createElement('div'); actions.className='actions';
+        const editBtn = document.createElement('button'); editBtn.className='ghost'; editBtn.textContent='Edit'; editBtn.addEventListener('click', ()=>openEdit(t.id));
+        const delBtn = document.createElement('button'); delBtn.className='ghost'; delBtn.textContent='Delete'; delBtn.addEventListener('click', ()=>deleteTask(t.id));
+        actions.appendChild(editBtn); actions.appendChild(delBtn);
+        li.appendChild(actions);
+
+        const chip = document.createElement('div'); chip.className='chip ' + (t.priority==='high' ? 'prio-high' : t.priority==='medium' ? 'prio-med' : 'prio-low'); chip.style.marginLeft='8px'; chip.textContent = t.priority.toUpperCase();
+        li.appendChild(chip);
+
+        
+        li.addEventListener('dragstart', dragStart);
+        li.addEventListener('dragover', dragOver);
+        li.addEventListener('drop', drop);
+        li.addEventListener('dragend', dragEnd);
+
+        taskList.appendChild(li);
+      });
+
+      updateProgress();
+      updateCounts();
+    }
+
+    function toggleDone(id){ const t = tasks.find(x=>x.id===id); if(!t) return; t.done = !t.done; save(); renderTasks(); }
+    function deleteTask(id){ tasks = tasks.filter(x=>x.id!==id); save(); renderTasks(); }
+
+    function openEdit(id){ const t = tasks.find(x=>x.id===id); if(!t) return; editingId = id; editText.value = t.text; editDate.value = t.due || ''; editPriority.value = t.priority; modalBack.style.display='flex'; }
+    function closeEdit(){ editingId = null; modalBack.style.display='none'; }
+    saveEdit.addEventListener('click', ()=>{
+      const t = tasks.find(x=>x.id===editingId); if(!t) return closeEdit();
+      t.text = editText.value.trim()||t.text; t.due = editDate.value||null; t.priority = editPriority.value; save(); closeEdit(); renderTasks();
+    });
+    cancelEdit.addEventListener('click', closeEdit);
+    modalBack.addEventListener('click', (e)=>{ if(e.target===modalBack) closeEdit(); });
+
+    function updateProgress(){ const total = tasks.length; if(total===0){ progressFill.style.width='0%'; progressText.textContent='0% done'; return; }
+      const done = tasks.filter(t=>t.done).length; const pct = Math.round(done/total*100);
+      progressFill.style.width = pct + '%'; progressText.textContent = pct + '% done';
+    }
+
+    function updateCounts(){ const total = tasks.length; const done = tasks.filter(t=>t.done).length; counts.textContent = `${total} tasks • ${done} completed`; }
+
+    let dragSrc = null;
+    function dragStart(e){ dragSrc = this.dataset.id; this.style.opacity='0.5'; }
+    function dragOver(e){ e.preventDefault(); }
+    function drop(e){ e.preventDefault(); const targetId = this.dataset.id; if(!dragSrc || dragSrc===targetId) return;
+    
+      const srcIndex = tasks.findIndex(t=>t.id===dragSrc);
+      const targetIndex = tasks.findIndex(t=>t.id===targetId);
+      if(srcIndex<0||targetIndex<0) return;
+      const [moved] = tasks.splice(srcIndex,1);
+      tasks.splice(targetIndex, 0, moved);
+      save(); renderTasks();
+    }
+    function dragEnd(){ this.style.opacity='1'; dragSrc = null; }
+
+    function shake(el){ el.animate([{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}], {duration:250}); }
+
+    filterTabs.addEventListener('click', (e)=>{
+      const tab = e.target.closest('.tab'); if(!tab) return;
+      [...filterTabs.children].forEach(t=>t.classList.remove('active'));
+      tab.classList.add('active'); filter = tab.dataset.filter; renderTasks();
+    });
+
+    search.addEventListener('input', ()=>renderTasks());
+
+    addBtn.addEventListener('click', addTaskFromInputs);
+    taskText.addEventListener('keydown', (e)=>{ if(e.key==='Enter') addTaskFromInputs(); });
+
+    clearCompleted.addEventListener('click', ()=>{ tasks = tasks.filter(t=>!t.done); save(); renderTasks(); });
+    resetAll.addEventListener('click', ()=>{ if(confirm('Reset all tasks? This will delete everything.')){ tasks = []; save(); renderTasks(); } });
+
+    exportBtn.addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(tasks, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download = 'tasks-export.json'; a.click(); URL.revokeObjectURL(url);
+    });
+    importBtn.addEventListener('click', ()=> fileInput.click());
+    fileInput.addEventListener('change', async (e)=>{
+      const f = e.target.files[0]; if(!f) return; const txt = await f.text(); try{ const parsed = JSON.parse(txt); if(!Array.isArray(parsed)) throw new Error('Invalid file'); tasks = parsed; save(); renderTasks(); alert('Imported tasks (overwrote current list)'); }catch(err){ alert('Import failed: ' + err.message); }
+      fileInput.value='';
+    });
+
+    load(); renderTasks();
+
+    document.addEventListener('keydown', (e)=>{ if(e.key.toLowerCase()==='n' && document.activeElement.tagName!=='INPUT') { taskText.focus(); } });
+  </script>
+</body>
+</html>
